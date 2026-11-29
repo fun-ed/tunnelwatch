@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.0.0
+
+First public release.
+
+- Native macOS menu-bar monitor with manual refresh and intervals of 5 seconds, 15 seconds, 1 minute, and 5 minutes.
+- General IPv4 and IPv6 exits, DNS resolver observations, native STUN, and WebKit WebRTC ICE probes.
+- Separate ChatGPT and Claude HTTPS checks, exit addresses, and country flags alongside the general exit flag.
+- Optional local expectations for general traffic, service traffic, DNS, and local addresses. Probe observations stay in memory.
+- Custom macOS app icon and universal builds for Apple silicon and Intel. Requires macOS 13 or later.
+
+The release is ad hoc signed and has no Developer ID signature or notarization. See the [installation and source build instructions](README.md#install).
