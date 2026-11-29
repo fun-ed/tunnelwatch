@@ -1,8 +1,12 @@
 # TunnelWatch
 
-TunnelWatch is a native macOS menu-bar monitor for internet egress, DNS, STUN and HTTPS reachability. It runs in the background while the menu-bar app is open. The menu offers **Refresh Now** and polling every 5 seconds, 15 seconds, 1 minute or 5 minutes. The default is 1 minute. A manual refresh starts immediately or queues one follow-up if probes are already running. The shield icon marks unexpected results or invalid expectations.
+TunnelWatch is a native macOS menu-bar monitor for internet egress, DNS, STUN and HTTPS reachability. It runs in the background while the menu-bar app is open. Click the menu-bar item to open the status panel. Use the refresh icon to sample now or the options button to set polling to 5 seconds, 15 seconds, 1 minute or 5 minutes. The default is 1 minute. A manual refresh starts immediately or queues one follow-up if probes are already running. The shield icon marks unexpected results or invalid expectations.
 
-The menu bar shows the ChatGPT icon with its exit flag, the Claude icon with its exit flag, and the general internet exit flag. Service flags come from each service's trace. The general flag uses the IPv4 HTTPS observation, then IPv6 when IPv4 has no country result. A dash indicates missing country data.
+The menu bar shows the ChatGPT icon with its exit flag, the Claude icon with its exit flag, and a globe with the general internet exit flag. Service flags come from each service's trace. The general flag uses the IPv4 HTTPS observation, then IPv6 when IPv4 has no country result. A dash indicates missing country data. The panel uses ✓ for a successful HTTP status or a matching observation, ⚠ for a check that needs attention, and ↻ for an observed change. Hover over a value to read the full result. The footer shows the installed version and links to GitHub.
+
+<img src="docs/status-panel.png" width="350" alt="TunnelWatch status panel with sample network values">
+
+The screenshot uses masked example addresses and a sample VPN name.
 
 ## Install
 
@@ -30,11 +34,13 @@ The offline `--check` command exercises address normalization, expectations, cha
 
 TunnelWatch runs a probe cycle on the selected interval or on demand. It compares the results with optional local expectations and updates the menu bar. The [editable architecture diagram](docs/architecture.drawio) shows the probe paths and which data stays on the Mac. The [changelog](CHANGELOG.md) lists release changes.
 
-Open **FQDNs** in the menu to see the hosts used by each probe. To display your routing reference, put or link a `routing-domains.json` file in the Expectations folder. Use `domain` for exact matches and `domain_suffix` for domains and their subdomains. The app reads the file when you open the submenu. The reference may differ from your VPN client's active rules.
+Open **FQDNs** from the options button to see the hosts used by each probe. To display your routing reference, put or link a `routing-domains.json` file in the Expectations folder. Use `domain` for exact matches and `domain_suffix` for domains and their subdomains. The app reads the file when you open the submenu. The reference may differ from your VPN client's active rules.
+
+Use `--check` to validate a build and `--probe` to sample the current connection. For a VPN change, also verify the active profile and run that VPN's own route and protocol tests. A successful sample covers the tested destinations. Checking DNS blocking or a failover window requires dedicated probes for those cases.
 
 ## Set your expectations
 
-Choose **Open Expectations Folder** and create `expectations.json` there. The folder is `~/Library/Application Support/TunnelWatch/`. The app reads it on each refresh. Keep this file private and outside the source tree.
+From the options button, choose **Open Expectations Folder** and create `expectations.json` there. The folder is `~/Library/Application Support/TunnelWatch/`. The app reads it on each refresh. Keep this file private and outside the source tree.
 
 ```json
 {

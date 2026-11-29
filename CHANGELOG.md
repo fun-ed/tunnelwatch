@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Replaced the translucent status menu with a compact, opaque panel. Service rows combine HTTPS status and exit information, with symbols for checks, warnings, and changes.
+- Added a globe beside the general exit flag and reduced spacing between status icons.
+- Added the installed version and a GitHub repository link to the panel footer.
+
 ## 1.1.0
 
 - Added an **FQDNs** submenu that lists the hosts used by IPv4 and IPv6, DNS, STUN, WebRTC, ChatGPT, and Claude probes.

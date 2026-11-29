@@ -52,14 +52,22 @@ struct TunnelWatch {
     }
 }
 
+private final class StatusPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) {
+        orderOut(sender)
+    }
+}
+
 @MainActor
-private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
+private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private struct FamilyRows {
-        let exit: NSMenuItem
-        let route: NSMenuItem
-        let stun: NSMenuItem
-        let local: NSMenuItem
-        let webRTC: NSMenuItem
+        let exit: NSTextField
+        let route: NSTextField
+        let stun: NSTextField
+        let local: NSTextField
+        let webRTC: NSTextField
         var addressChange = Change<Address>()
         var flagChange = Change<String>()
         var routeChange = Change<SystemNetwork.Route>()
@@ -68,33 +76,34 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let intervals = [(5, "5 seconds"), (15, "15 seconds"), (60, "1 minute"), (300, "5 minutes")]
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
+    private let panel = StatusPanel(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    private let content = NSStackView()
+    private let projectURL = URL(string: "https://github.com/fun-ed/tunnelwatch")!
     private let path = NWPathMonitor()
-    private var pathRow: NSMenuItem!
+    private var pathRow: NSTextField!
     private var rows: [Address.Family: FamilyRows] = [:]
-    private var profileRow: NSMenuItem!
-    private var dnsRow: NSMenuItem!
-    private var webRTCHostRow: NSMenuItem!
-    private var claudeRow: NSMenuItem!
-    private var claudeTraceRow: NSMenuItem!
-    private var chatGPTRow: NSMenuItem!
-    private var chatGPTTraceRow: NSMenuItem!
-    private var updateRow: NSMenuItem!
-    private var configRow: NSMenuItem!
+    private var profileRow: NSTextField!
+    private var dnsRow: NSTextField!
+    private var webRTCHostRow: NSTextField!
+    private var claudeTraceRow: NSTextField!
+    private var chatGPTTraceRow: NSTextField!
+    private var updateRow: NSTextField!
+    private var configRow: NSTextField!
     private var timer: Timer?
     private var running = false
     private var refreshQueued = false
-    private var lastUpdate: Date?
     private var profileChange = Change<[String]>()
     private var claudeChange = Change<Address>()
     private var chatGPTChange = Change<Address>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.autoenablesItems = false
-        status.menu = menu
+        status.button?.target = self
+        status.button?.action = #selector(togglePanel)
+        configurePanel()
         status.button?.imagePosition = .imageLeading
         displayStatus(chatGPT: nil, claude: nil, general: nil, warning: false)
 
-        action("Refresh Now", #selector(refreshNow), key: "r")
         let intervalItem = NSMenuItem(title: "Refresh Interval", action: nil, keyEquivalent: "")
         let choices = NSMenu()
         intervalItem.submenu = choices
@@ -109,28 +118,31 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             choices.addItem(item)
         }
 
-        menu.addItem(.separator())
-        pathRow = info("Network path — Unknown")
-        profileRow = info("VPN profile — Exact label unavailable")
+        section("Exits")
+        chatGPTTraceRow = info("ChatGPT", symbol: "sparkles")
+        claudeTraceRow = info("Claude", symbol: "sparkle")
         for family in Address.Family.allCases {
-            rows[family] = FamilyRows(
-                exit: info("Public \(family.title) — Unknown"),
-                route: info("Primary \(family.title) route — Unknown"),
-                stun: info("STUN \(family.title) — Unknown"),
-                local: info("STUN \(family.title) local source — Unknown"),
-                webRTC: info("WebRTC \(family.title) STUN — Unknown")
-            )
+            rows[family] = FamilyRows(exit: info(family.title, symbol: "globe"),
+                                      route: NSTextField(labelWithString: "–"),
+                                      stun: NSTextField(labelWithString: "–"),
+                                      local: NSTextField(labelWithString: "–"),
+                                      webRTC: NSTextField(labelWithString: "–"))
         }
-        webRTCHostRow = info("WebRTC host candidates — Unknown")
-        dnsRow = info("DNS resolver egress — Unknown")
-        menu.addItem(.separator())
-        claudeRow = info("Claude HTTPS — Unknown")
-        claudeTraceRow = info("Claude egress — Unknown")
-        chatGPTRow = info("ChatGPT HTTPS — Unknown")
-        chatGPTTraceRow = info("ChatGPT egress — Unknown")
-        menu.addItem(.separator())
-        updateRow = info("Waiting for first result")
-        configRow = info("Expectations — Unknown")
+        dnsRow = info("DNS", symbol: "server.rack")
+
+        section("Network")
+        pathRow = info("Link", symbol: "wifi")
+        profileRow = info("VPN", symbol: "lock.shield")
+        for family in Address.Family.allCases {
+            guard let row = rows[family] else { continue }
+            addRow("Route \(family.title)", field: row.route, symbol: "arrow.triangle.branch")
+            addRow("STUN \(family.title)", field: row.stun, symbol: "arrow.up.right")
+            addRow("Local \(family.title)", field: row.local, symbol: "house")
+            addRow("RTC \(family.title)", field: row.webRTC, symbol: "video")
+        }
+        webRTCHostRow = info("RTC host", symbol: "video")
+        configRow = info("Policy", symbol: "checkmark.shield")
+        addFooter()
         action("Open Expectations Folder", #selector(openExpectations))
         let domains = NSMenuItem(title: "FQDNs", action: nil, keyEquivalent: "")
         domains.submenu = fqdnMenu
@@ -148,7 +160,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case .requiresConnection: state = "Connection required"
                 @unknown default: state = "Unknown"
                 }
-                self?.pathRow.title = "Network path — \(state)"
+                self?.pathRow.stringValue = state
             }
         }
         path.start(queue: DispatchQueue(label: "TunnelWatch.Path"))
@@ -183,11 +195,130 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         routing.domainSuffix.sorted().forEach { row("Domain and subdomains · \($0)") }
     }
 
-    private func info(_ title: String) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        menu.addItem(item)
-        return item
+    private func configurePanel() {
+        panel.isOpaque = true
+        panel.backgroundColor = .windowBackgroundColor
+        panel.hasShadow = true
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.transient, .moveToActiveSpace, .fullScreenAuxiliary]
+        panel.delegate = self
+        panel.title = "TunnelWatch"
+
+        content.orientation = .vertical
+        content.alignment = .leading
+        content.spacing = 3
+        content.edgeInsets = NSEdgeInsets(top: 9, left: 10, bottom: 8, right: 10)
+
+        let title = NSTextField(labelWithString: "TunnelWatch")
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
+        let refresh = iconButton("arrow.clockwise", label: "Refresh now", action: #selector(refreshNow))
+        refresh.keyEquivalent = "r"
+        refresh.keyEquivalentModifierMask = .command
+        let tools = iconButton("ellipsis.circle", label: "Options", action: #selector(showOptions(_:)))
+        let header = NSStackView(views: [title, NSView(), refresh, tools])
+        header.spacing = 4
+        addFullWidth(header)
+
+        let scroll = NSScrollView()
+        scroll.backgroundColor = .windowBackgroundColor
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = content
+        panel.contentView = scroll
+    }
+
+    private func iconButton(_ symbol: String, label: String, action: Selector) -> NSButton {
+        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(),
+                              target: self, action: action)
+        button.bezelStyle = .inline
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        return button
+    }
+
+    private func addFullWidth(_ view: NSView) {
+        content.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -20).isActive = true
+    }
+
+    private func section(_ name: String) {
+        let heading = NSTextField(labelWithString: name)
+        heading.font = .systemFont(ofSize: 11, weight: .semibold)
+        heading.textColor = .secondaryLabelColor
+        content.addArrangedSubview(heading)
+    }
+
+    private func info(_ title: String, symbol: String) -> NSTextField {
+        let field = NSTextField(labelWithString: "–")
+        addRow(title, field: field, symbol: symbol)
+        return field
+    }
+
+    private func addRow(_ title: String, field: NSTextField, symbol: String) {
+        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        icon.imageScaling = .scaleProportionallyDown
+        icon.heightAnchor.constraint(equalToConstant: 13).isActive = true
+        icon.widthAnchor.constraint(equalToConstant: 15).isActive = true
+        icon.contentTintColor = .secondaryLabelColor
+        icon.setAccessibilityElement(false)
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        field.lineBreakMode = .byTruncatingTail
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setAccessibilityLabel(title)
+        let row = NSStackView(views: [icon, label, field])
+        row.spacing = 5
+        addFullWidth(row)
+    }
+
+    private func addFooter() {
+        updateRow = NSTextField(labelWithString: "Waiting for sample")
+        updateRow.font = .systemFont(ofSize: 10)
+        updateRow.textColor = .secondaryLabelColor
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–"
+        let project = NSButton(title: "v\(version) · GitHub ↗", target: self, action: #selector(openProject))
+        project.bezelStyle = .inline
+        project.font = .systemFont(ofSize: 10)
+        project.toolTip = projectURL.absoluteString
+        project.setAccessibilityLabel("TunnelWatch \(version), open GitHub repository")
+        let footer = NSStackView(views: [updateRow, NSView(), project])
+        footer.spacing = 4
+        addFullWidth(footer)
+    }
+
+    @objc private func openProject() {
+        NSWorkspace.shared.open(projectURL)
+    }
+
+    @objc private func showOptions(_ button: NSButton) {
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 3), in: button)
+    }
+
+    @objc private func togglePanel() {
+        if panel.isVisible {
+            panel.orderOut(nil)
+            return
+        }
+        guard let button = status.button, let window = button.window, let screen = window.screen else { return }
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let available = screen.visibleFrame
+        let width = min(350, available.width)
+        content.frame.size.width = width
+        content.layoutSubtreeIfNeeded()
+        let contentHeight = content.fittingSize.height
+        let top = min(anchor.minY - 3, available.maxY)
+        let height = min(contentHeight, top - available.minY)
+        guard height > 0 else { return }
+        let x = min(max(anchor.maxX - width, available.minX), available.maxX - width)
+        panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: true)
+        content.frame = NSRect(x: 0, y: 0, width: width, height: contentHeight)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        panel.orderOut(nil)
     }
 
     private func action(_ title: String, _ selector: Selector, key: String = "", target: AnyObject? = nil) {
@@ -216,7 +347,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func refreshNow() {
         if running {
             refreshQueued = true
-            updateRow.title = "Refresh queued after current check"
+            updateRow.stringValue = "Refresh queued"
         } else {
             refresh()
         }
@@ -237,7 +368,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refresh() {
         guard !running else { return }
         running = true
-        updateRow.title = lastUpdate.map { "Checking… Last result \(time($0))" } ?? "Checking…"
+        updateRow.stringValue = "Checking…"
         Task {
             let (snapshot, rtc) = await TunnelWatch.collect()
             apply(snapshot, rtc: rtc, now: Date())
@@ -251,38 +382,40 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func apply(_ sample: Snapshot, rtc: ICEObservation?, now: Date) {
         let (policy, configuration) = Policy.load()
-        configRow.title = configuration
+        set(configRow, configuration)
         var warning = policy == nil
 
         func verdict(_ addresses: Set<Address>, expected: Set<Address>?) -> String {
-            guard let expected else { return "Invalid expectations" }
+            guard let expected else { return "⚠" }
             let result = Verdict.compare(addresses, expected: expected)
             warning = warning || result == .differs
-            return result.label
+            return switch result {
+            case .matches: "✓"
+            case .differs: "⚠"
+            case .unknown, .unconfigured: ""
+            }
         }
 
         func publicVerdict(_ addresses: Set<Address>, family: Address.Family) -> String {
             if let policy, policy.egress.isEmpty {
-                guard let exit = sample.ip[family]?.address else { return "HTTPS exit unknown" }
+                guard let exit = sample.ip[family]?.address else { return "" }
                 let matches = addresses == [exit]
                 warning = warning || !matches
-                return matches ? "Matches HTTPS exit" : "Differs from HTTPS exit"
+                return matches ? "✓" : "⚠"
             }
             return verdict(addresses, expected: policy?.egress)
         }
 
         func addressList(_ addresses: Set<Address>) -> String {
-            addresses.isEmpty ? "Unknown" : addresses.map(\.text).sorted().joined(separator: ", ")
+            addresses.isEmpty ? "–" : addresses.map(\.text).sorted().joined(separator: ", ")
         }
 
-        func traceTitle(_ name: String, service: Service, change: inout Change<Address>) -> String {
+        func traceTitle(_ service: Service, change: inout Change<Address>) -> String {
             let address = service.egress
             change.observe(address, now: now)
-            let exit = address.map { (service.flag.map { $0 + " " } ?? "") + $0.text } ?? "Unknown"
-            var title = "\(name) egress — \(exit)"
-            if let address { title += " — \(verdict([address], expected: policy?.serviceEgress))" }
-            if let changed = change.date { title += " — Exit changed \(time(changed))" }
-            return title
+            let exit = address.map { (service.flag.map { $0 + " " } ?? "") + $0.text } ?? "–"
+            let marker = address.map { verdict([$0], expected: policy?.serviceEgress) } ?? ""
+            return compact([httpResult(service.status), exit, marker, changedAt(change.date)])
         }
 
         for family in Address.Family.allCases {
@@ -292,53 +425,42 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let flag = exit?.flag
             row.addressChange.observe(address, now: now)
             row.flagChange.observe(flag, now: now)
-            let exitText = address.map { "\(flag.map { $0 + " " } ?? "")\($0.text)" } ?? "Unknown"
-            row.exit.title = "Public \(family.title) — \(exitText)"
-            if let address {
-                row.exit.title += " — \(verdict([address], expected: policy?.egress))"
-                if flag == nil { row.exit.title += " — Country unknown" }
-            }
-            if let changed = row.addressChange.date { row.exit.title += " — Exit changed \(time(changed))" }
-            if let changed = row.flagChange.date { row.exit.title += " — Flag changed \(time(changed))" }
+            let exitText = address.map { "\(flag.map { $0 + " " } ?? "")\($0.text)" } ?? "–"
+            let marker = address.map { verdict([$0], expected: policy?.egress) } ?? ""
+            let flagChange = row.flagChange.date.map { "flag ↻\(time($0))" } ?? ""
+            set(row.exit, compact([exitText, marker, changedAt(row.addressChange.date), flagChange]))
 
             let route = sample.system.routes[family]
             row.routeChange.observe(route, now: now)
-            row.route.title = "Primary \(family.title) route — \(route?.interface ?? "Unknown")"
-            if let changed = row.routeChange.date { row.route.title += " — Changed \(time(changed))" }
+            set(row.route, compact([route?.interface ?? "–", changedAt(row.routeChange.date)]))
 
             let stun = sample.stun[family]
-            row.stun.title = "STUN \(family.title) — \(stun?.mapped?.text ?? "Unknown")"
-            if let mapped = stun?.mapped { row.stun.title += " — \(publicVerdict([mapped], family: family))" }
-            row.local.title = "STUN \(family.title) local source — \(stun?.source?.text ?? "Unknown")"
-            if let source = stun?.source { row.local.title += " — \(verdict([source], expected: policy?.local))" }
+            let mapped = stun?.mapped.map { publicVerdict([$0], family: family) } ?? ""
+            set(row.stun, compact([stun?.mapped?.text ?? "–", mapped]))
+            let local = stun?.source.map { verdict([$0], expected: policy?.local) } ?? ""
+            set(row.local, compact([stun?.source?.text ?? "–", local]))
 
             let browserAddresses = Set(rtc?.publicAddresses.filter { $0.family == family } ?? [])
-            row.webRTC.title = "WebRTC \(family.title) STUN — \(addressList(browserAddresses))"
-            if !browserAddresses.isEmpty { row.webRTC.title += " — \(publicVerdict(browserAddresses, family: family))" }
+            let rtcMarker = browserAddresses.isEmpty ? "" : publicVerdict(browserAddresses, family: family)
+            set(row.webRTC, compact([addressList(browserAddresses), rtcMarker]))
             rows[family] = row
         }
 
         let profiles = sample.system.profiles
         profileChange.observe(profiles.isEmpty ? nil : profiles, now: now)
-        profileRow.title = profiles.isEmpty ? "VPN profile — Exact label unavailable" : "macOS VPN profile — \(profiles.joined(separator: ", "))"
-        if let changed = profileChange.date { profileRow.title += " — Observed label changed \(time(changed))" }
+        set(profileRow, compact([profiles.isEmpty ? "Label unavailable" : profiles.joined(separator: ", "),
+                                 changedAt(profileChange.date)]))
 
         let hosts = rtc?.host ?? []
-        webRTCHostRow.title = "WebRTC host candidates — \(addressList(hosts))"
-        if !hosts.isEmpty { webRTCHostRow.title += " — \(verdict(hosts, expected: policy?.local))" }
-        if rtc?.maskedHost == true {
-            webRTCHostRow.title = hosts.isEmpty ? "WebRTC host candidates — mDNS-masked" : webRTCHostRow.title + " — Also mDNS-masked"
-        }
+        let hostMarker = hosts.isEmpty ? "" : verdict(hosts, expected: policy?.local)
+        let mask = rtc?.maskedHost == true ? "mDNS-masked" : ""
+        set(webRTCHostRow, compact([hosts.isEmpty && !mask.isEmpty ? "" : addressList(hosts), hostMarker, mask]))
 
-        dnsRow.title = "DNS resolver egress — \(addressList(sample.resolvers))"
-        if !sample.resolvers.isEmpty { dnsRow.title += " — \(verdict(sample.resolvers, expected: policy?.dns))" }
-
-        claudeRow.title = "Claude HTTPS — \(httpResult(sample.claude.status))"
-        chatGPTRow.title = "ChatGPT HTTPS — \(httpResult(sample.chatGPT.status))"
-        claudeTraceRow.title = traceTitle("Claude", service: sample.claude, change: &claudeChange)
-        chatGPTTraceRow.title = traceTitle("ChatGPT", service: sample.chatGPT, change: &chatGPTChange)
-        lastUpdate = now
-        updateRow.title = "Updated \(time(now))"
+        let dnsMarker = sample.resolvers.isEmpty ? "" : verdict(sample.resolvers, expected: policy?.dns)
+        set(dnsRow, compact([addressList(sample.resolvers), dnsMarker]))
+        set(claudeTraceRow, traceTitle(sample.claude, change: &claudeChange))
+        set(chatGPTTraceRow, traceTitle(sample.chatGPT, change: &chatGPTChange))
+        updateRow.stringValue = "Updated \(time(now))"
         displayStatus(chatGPT: sample.chatGPT.flag, claude: sample.claude.flag,
                       general: sample.ip[.v4]?.flag ?? sample.ip[.v6]?.flag, warning: warning)
     }
@@ -347,31 +469,49 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         date.formatted(date: .omitted, time: .standard)
     }
 
+    private func compact(_ parts: [String]) -> String {
+        parts.filter { !$0.isEmpty }.joined(separator: "  ")
+    }
+
+    private func changedAt(_ date: Date?) -> String {
+        date.map { "↻\(time($0))" } ?? ""
+    }
+
+    private func set(_ field: NSTextField, _ value: String) {
+        field.stringValue = value
+        field.toolTip = value
+            .replacingOccurrences(of: "✓", with: "(OK)")
+            .replacingOccurrences(of: "⚠", with: "(Check result)")
+            .replacingOccurrences(of: "↻", with: "Changed at ")
+    }
+
     private func httpResult(_ status: Int?) -> String {
-        guard let status else { return "Unknown · No HTTP response" }
+        guard let status else { return "HTTP –" }
         return switch status {
-        case 200..<300: "HTTP \(status) · OK"
-        case 300..<400: "HTTP \(status) · Redirect"
-        case 401, 403, 429, 451: "HTTP \(status) · Access limited"
-        default: "HTTP \(status) · HTTPS replied"
+        case 200..<300: "\(status) ✓"
+        case 300..<400: "\(status) ↗"
+        case 401, 403, 429, 451: "\(status) ⚠"
+        default: "HTTP \(status)"
         }
     }
 
     private func displayStatus(chatGPT: String?, claude: String?, general: String?, warning: Bool) {
         let title = NSMutableAttributedString(string: "")
-        for (name, flag) in [("chatgpt", chatGPT), ("claude", claude)] {
-            if let url = Bundle.main.url(forResource: name, withExtension: "png"),
-               let icon = NSImage(contentsOf: url) {
+        for (name, flag) in [("chatgpt", chatGPT), ("claude", claude), ("globe", general)] {
+            let icon = name == "globe"
+                ? NSImage(systemSymbolName: "globe", accessibilityDescription: "General exit")
+                : Bundle.main.url(forResource: name, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+            if let icon {
                 let attachment = NSTextAttachment()
                 attachment.image = icon
-                attachment.bounds = CGRect(x: 0, y: -2, width: 15, height: 15)
+                attachment.bounds = CGRect(x: 0, y: -2, width: 13, height: 13)
                 title.append(NSAttributedString(attachment: attachment))
             } else {
                 title.append(NSAttributedString(string: name == "claude" ? "Claude" : "GPT"))
             }
-            title.append(NSAttributedString(string: " \(flag ?? "–")  "))
+            title.append(NSAttributedString(string: flag ?? "–"))
+            if name != "globe" { title.append(NSAttributedString(string: " ")) }
         }
-        title.append(NSAttributedString(string: general ?? "–"))
         let description = "ChatGPT \(chatGPT ?? "unknown"), Claude \(claude ?? "unknown"), general exit \(general ?? "unknown")"
         status.button?.attributedTitle = title
         status.button?.image = warning ? NSImage(systemSymbolName: "exclamationmark.shield", accessibilityDescription: "Unexpected result") : nil
