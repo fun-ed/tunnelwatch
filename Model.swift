@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Network
 
@@ -51,44 +52,165 @@ struct Policy {
     static let directory = URL.applicationSupportDirectory.appending(path: "TunnelWatch", directoryHint: .isDirectory)
     static let file = directory.appending(path: "expectations.json")
 
-    var egress: Set<Address> = []
-    var serviceEgress: Set<Address> = []
-    var dns: Set<Address> = []
-    var local: Set<Address> = []
+    enum Field: String, CaseIterable {
+        case egress = "expectedEgress", serviceEgress = "expectedServiceEgress"
+        case dns = "expectedDNS", local = "expectedLocal"
+
+        var keyPath: WritableKeyPath<Policy, Set<Address>?> {
+            switch self {
+            case .egress: \.egress
+            case .serviceEgress: \.serviceEgress
+            case .dns: \.dns
+            case .local: \.local
+            }
+        }
+    }
+
+    enum FamilyMode: String, CaseIterable {
+        case dualStack, ipv4, ipv6
+
+        func includes(_ family: Address.Family) -> Bool {
+            self == .dualStack || (self == .ipv4 && family == .v4) || (self == .ipv6 && family == .v6)
+        }
+    }
+
+    private(set) var entries: [Field: [String]] = [:]
+    private(set) var families: [Field: FamilyMode] = [:]
+
+    func mode(for field: Field) -> FamilyMode { families[field] ?? .dualStack }
+
+    func compare(_ observed: Set<Address>, for field: Field) -> Verdict? {
+        let mode = mode(for: field)
+        let selected = observed.filter { mode.includes($0.family) }
+        guard !selected.isEmpty else { return .unknown }
+        return self[keyPath: field.keyPath].map {
+            Verdict.compare(selected, expected: $0.filter { mode.includes($0.family) })
+        }
+    }
+
+    var egress: Set<Address>? = []
+    var serviceEgress: Set<Address>? = []
+    var dns: Set<Address>? = []
+    var local: Set<Address>? = []
+    private var hostnames: [Field: Set<String>] = [:]
+
+    var hasUnresolvedHostnames: Bool { [egress, serviceEgress, dns, local].contains(nil) }
 
     enum Invalid: Error { case format }
 
     init() {}
 
     init(_ data: Data) throws {
-        guard let values = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(values.keys).isSubset(of: ["expectedEgress", "expectedServiceEgress", "expectedDNS", "expectedLocal"]) else {
-            throw Invalid.format
+        guard let values = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Invalid.format }
+        for (key, value) in values {
+            if key == "families" {
+                guard let modes = value as? [String: String] else { throw Invalid.format }
+                for (name, value) in modes {
+                    guard let field = Field(rawValue: name), let mode = FamilyMode(rawValue: value) else { throw Invalid.format }
+                    families[field] = mode
+                }
+                continue
+            }
+            guard let field = Field(rawValue: key), let strings = value as? [String] else { throw Invalid.format }
+            entries[field] = strings
+            var addresses: Set<Address> = []
+            for string in strings {
+                if let address = Address(string) {
+                    addresses.insert(address)
+                } else {
+                    let name = string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    guard Self.isHostname(name) else { throw Invalid.format }
+                    hostnames[field, default: []].insert(name.hasSuffix(".") ? name : name + ".")
+                }
+            }
+            self[keyPath: field.keyPath] = addresses
         }
-        func addresses(_ key: String) throws -> Set<Address> {
-            guard let value = values[key] else { return [] }
-            guard let strings = value as? [String] else { throw Invalid.format }
-            return try Set(strings.map { value in
-                guard let address = Address(value) else { throw Invalid.format }
-                return address
-            })
+    }
+
+    static func isHostname(_ name: String) -> Bool {
+        let hostnamePattern = #"^(?=.{1,254}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$"#
+        return name.range(of: hostnamePattern, options: .regularExpression) != nil
+    }
+
+    mutating func resolveHostnames(using lookup: (String) -> Set<Address>) -> Bool {
+        let names = Set(hostnames.values.flatMap { $0 })
+        let answers = Dictionary(uniqueKeysWithValues: names.map { ($0, lookup($0)) })
+        var complete = true
+        for (field, hosts) in hostnames {
+            let mode = mode(for: field)
+            let resolved = hosts.compactMap { answers[$0]?.filter { mode.includes($0.family) } }
+                .filter { !$0.isEmpty }
+            guard resolved.count == hosts.count else {
+                self[keyPath: field.keyPath] = nil
+                complete = false
+                continue
+            }
+            self[keyPath: field.keyPath]?.formUnion(resolved.flatMap { $0 })
         }
-        egress = try addresses("expectedEgress")
-        serviceEgress = try addresses("expectedServiceEgress")
-        dns = try addresses("expectedDNS")
-        local = try addresses("expectedLocal")
+        return complete
+    }
+
+    private static func lookup(_ hostname: String) -> Set<Address> {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        var result: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(hostname, nil, &hints, &result) == 0, let result else { return [] }
+        defer { freeaddrinfo(result) }
+        var addresses: Set<Address> = []
+        var entry: UnsafeMutablePointer<addrinfo>? = result
+        while let current = entry {
+            let info = current.pointee
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(info.ai_addr, info.ai_addrlen, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0,
+               let address = Address(String(decoding: host.prefix(while: { $0 != 0 }).map(UInt8.init(bitPattern:)), as: UTF8.self)) {
+                addresses.insert(address)
+            }
+            entry = info.ai_next
+        }
+        return addresses
+    }
+
+    static func read() throws -> Policy {
+        do {
+            return try Policy(Data(contentsOf: file))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return Policy()
+        }
+    }
+
+    static func save(_ entries: [Field: [String]], families: [Field: FamilyMode]) throws {
+        var values: [String: Any] = Dictionary(uniqueKeysWithValues: entries.map { ($0.key.rawValue, $0.value) })
+        values["families"] = Dictionary(uniqueKeysWithValues: families.map { ($0.key.rawValue, $0.value.rawValue) })
+        let data = try JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys])
+        _ = try Policy(data)
+        try writeLocalJSON(data, to: file)
+    }
+
+    static func writeLocalJSON(_ data: Data, to file: URL) throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let staging = directory.appending(path: UUID().uuidString)
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? manager.removeItem(at: staging) }
+        let candidate = staging.appending(path: file.lastPathComponent)
+        try data.write(to: candidate)
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: candidate.path)
+        guard rename(candidate.path, file.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 
     static func load() -> (Policy?, String) {
         do {
-            let policy = try Policy(Data(contentsOf: file))
-            return (policy, "Expectations loaded")
+            var policy = try Policy(Data(contentsOf: file))
+            let complete = policy.resolveHostnames(using: lookup)
+            return (policy, complete ? "Expectations loaded" : "DDNS lookup incomplete")
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return (Policy(), "Expectations file absent")
         } catch {
             return (nil, "Expectations unreadable or invalid")
         }
     }
+
 }
 
 enum Verdict: Equatable {
@@ -133,9 +255,20 @@ enum ProbeHosts {
     }
 }
 
-struct RoutingDomains: Decodable {
+struct RoutingDomains: Codable {
+    static let file = Policy.directory.appending(path: "routing-domains.json")
+
     let domain: [String]
     let domainSuffix: [String]
+
+    static func read(from url: URL = file) throws -> Self {
+        do {
+            return try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return Self(domain: [], domainSuffix: [ProbeHosts.chatGPT, "openai.com", "oaistatic.com",
+                                                   "oaiusercontent.com", ProbeHosts.claude, "claude.com", "anthropic.com"])
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case domain

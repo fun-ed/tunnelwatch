@@ -44,24 +44,28 @@ The offline `--check` command exercises address normalization, expectations, cha
 
 TunnelWatch runs a probe cycle on the selected interval or on demand. It compares the results with optional local expectations and updates the menu bar. The [editable architecture diagram](docs/architecture.drawio) shows the probe paths and which data stays on the Mac. The [changelog](CHANGELOG.md) lists release changes.
 
-Open **FQDNs** from the options button to see the hosts used by each probe. To display your routing reference, put or link a `routing-domains.json` file in the Expectations folder. Use `domain` for exact matches and `domain_suffix` for domains and their subdomains. The app reads the file when you open the submenu. The reference may differ from your VPN client's active rules.
+Open **FQDNs** from the options button to see the hosts used by each probe. Without a local reference, the FQDNs menu shows a starter list of public ChatGPT, OpenAI, Claude, and Anthropic domain suffixes. Choose **Edit Routing Domains** to change the exact domains and suffixes. Saving both lists empty clears the reference. Removing the local file restores the starter list. Saving writes the app’s local reference. You can also put or link a `routing-domains.json` file in the Expectations folder. Saving through the editor replaces a link with an app-local copy and preserves the original target. Use `domain` for exact matches and `domain_suffix` for domains and their subdomains. The app reads the file when you open the submenu. The reference may differ from your VPN client's active rules.
 
 Use `--check` to validate a build and `--probe` to sample the current connection. For a VPN change, also verify the active profile and run that VPN's own route and protocol tests. A successful sample covers the tested destinations. Checking DNS blocking or a failover window requires dedicated probes for those cases.
 
 ## Set your expectations
 
-From the options button, choose **Open Expectations Folder** and create `expectations.json` there. The folder is `~/Library/Application Support/TunnelWatch/`. The app reads it on each refresh. Keep this file private and outside the source tree.
+From the options button, choose **Edit Expectations**. Enter IP addresses or DNS names separated by commas or spaces. Choose IPv4 only, IPv6 only, or dual-stack separately for each list, then save. You can also edit `expectations.json` in `~/Library/Application Support/TunnelWatch/` via **Open Expectations Folder**. Keep this file private and outside the source tree.
 
 ```json
 {
   "expectedEgress": [],
-  "expectedServiceEgress": [],
-  "expectedDNS": [],
-  "expectedLocal": []
+  "expectedServiceEgress": ["primary.example.net", "backup.example.net"],
+  "expectedDNS": ["192.0.2.53"],
+  "expectedLocal": [],
+  "families": {
+    "expectedServiceEgress": "ipv4",
+    "expectedDNS": "ipv4"
+  }
 }
 ```
 
-Each list accepts literal IPv4 and IPv6 addresses, with exact matching after normalization. Omitted or empty lists leave that comparison unconfigured. A populated list applies to both families, so include every address you expect to observe. An invalid file suspends comparisons and shows a warning.
+Each list accepts literal IPv4 and IPv6 addresses as well as fully qualified DNS names, such as `primary.example.net`. At each refresh the app asks the macOS system resolver for IPv4 and IPv6 answers and compares the normalized addresses. If a name has no usable answer, the affected list shows a warning and its comparison is suspended until a later refresh succeeds. Omitted or empty lists leave that comparison unconfigured. The default mode is `dualStack`. The `families` object also accepts `ipv4` and `ipv6`. These modes filter comparisons and leave all observations visible. If no observation matches the selected family, there is no match or mismatch verdict. DNS mode refers to the resolver’s observed IP address, independent of whether a test query requests an A or AAAA record. An invalid file suspends comparisons and shows a warning.
 
 | Setting | What it compares |
 | --- | --- |

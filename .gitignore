@@ -2,4 +2,5 @@
 .build/
 *.app/
 expectations.json
+routing-domains.json
 !/docs/architecture.drawio

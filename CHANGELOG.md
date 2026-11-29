@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Added **Edit Routing Domains** for the local FQDN reference, with editable ChatGPT and Claude defaults.
+- Added **Edit Expectations** to enter IP addresses or DNS names and choose IPv4, IPv6, or dual-stack comparisons for each list, including recursive DNS resolvers.
+- Resolve expected DNS names on each refresh through the macOS system resolver. An unresolved name suspends comparison for its list and shows a warning.
+
 ## 1.2.1
 
 - Fixed an intermittent focus issue that could close the panel immediately after a menu-bar click.

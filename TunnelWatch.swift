@@ -144,6 +144,8 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         webRTCHostRow = info("RTC host", symbol: "video")
         configRow = info("Policy", symbol: "checkmark.shield")
         addFooter()
+        action("Edit Expectations…", #selector(editExpectations))
+        action("Edit Routing Domains…", #selector(editRoutingDomains))
         action("Open Expectations Folder", #selector(openExpectations))
         let domains = NSMenuItem(title: "FQDNs", action: nil, keyEquivalent: "")
         domains.submenu = fqdnMenu
@@ -187,8 +189,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         row("ChatGPT HTTPS and trace · \(ProbeHosts.chatGPT)")
         fqdnMenu.addItem(.separator())
         row("Local routing reference · active SFM rules may differ")
-        let file = Policy.directory.appending(path: "routing-domains.json")
-        guard let routing = try? JSONDecoder().decode(RoutingDomains.self, from: Data(contentsOf: file)) else {
+        guard let routing = try? RoutingDomains.read() else {
             row("Add a valid routing-domains.json in the Expectations folder")
             return
         }
@@ -359,6 +360,116 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func editExpectations() {
+        panel.orderOut(nil)
+        do {
+            let policy = try Policy.read()
+            let alert = NSAlert()
+            alert.messageText = "Edit Expectations"
+            alert.informativeText = "Enter IP addresses or DNS names separated by commas or spaces. Choose which address family to compare."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+
+            let form = NSStackView()
+            form.orientation = .vertical
+            form.alignment = .leading
+            form.spacing = 8
+            let labels = ["General exit", "ChatGPT and Claude", "DNS resolvers", "Local addresses"]
+            let modes = Policy.FamilyMode.allCases
+            var controls: [(Policy.Field, NSTextField, NSPopUpButton)] = []
+            for (field, label) in zip(Policy.Field.allCases, labels) {
+                let heading = NSTextField(labelWithString: label)
+                heading.font = .systemFont(ofSize: 12, weight: .semibold)
+                let input = NSTextField(string: (policy.entries[field] ?? []).joined(separator: ", "))
+                input.placeholderString = "IP or DNS name"
+                input.widthAnchor.constraint(equalToConstant: 260).isActive = true
+                input.setAccessibilityLabel(label)
+                let picker = NSPopUpButton()
+                picker.addItems(withTitles: ["Dual-stack", "IPv4 only", "IPv6 only"])
+                picker.selectItem(at: modes.firstIndex(of: policy.mode(for: field)) ?? 0)
+                picker.setAccessibilityLabel("\(label) address family")
+                form.addArrangedSubview(heading)
+                form.addArrangedSubview(NSStackView(views: [input, picker]))
+                controls.append((field, input, picker))
+            }
+            form.frame.size = form.fittingSize
+            alert.accessoryView = form
+            NSApp.activate(ignoringOtherApps: true)
+            while alert.runModal() == .alertFirstButtonReturn {
+                let entries = Dictionary(uniqueKeysWithValues: controls.map { field, input, _ in
+                    (field, input.stringValue.split { $0 == "," || $0.isWhitespace }.map(String.init))
+                })
+                let families = Dictionary(uniqueKeysWithValues: controls.map { field, _, picker in
+                    (field, modes[max(0, picker.indexOfSelectedItem)])
+                })
+                do {
+                    try Policy.save(entries, families: families)
+                    refreshNow()
+                    return
+                } catch {
+                    showExpectationsError("Could not save expectations", detail: "Use valid IP addresses or fully qualified DNS names and check file permissions.")
+                }
+            }
+        } catch {
+            showExpectationsError("Could not read expectations", detail: "Check expectations.json in the Expectations folder before editing it here.")
+        }
+    }
+
+    @objc private func editRoutingDomains() {
+        panel.orderOut(nil)
+        do {
+            let routing = try RoutingDomains.read()
+            let alert = NSAlert()
+            alert.messageText = "Edit Routing Domains"
+            alert.informativeText = "Enter domains separated by commas or spaces. Saving writes an app-local reference for the FQDNs menu."
+            alert.addButton(withTitle: "Save")
+            alert.addButton(withTitle: "Cancel")
+            let exact = NSTextField(string: routing.domain.joined(separator: ", "))
+            let suffix = NSTextField(string: routing.domainSuffix.joined(separator: ", "))
+            exact.placeholderString = "service.example.net"
+            suffix.placeholderString = "example.net"
+            exact.setAccessibilityLabel("Exact domains")
+            suffix.setAccessibilityLabel("Domains and subdomains")
+            let form = NSStackView(views: [NSTextField(labelWithString: "Exact domains"), exact,
+                                           NSTextField(labelWithString: "Domains and subdomains"), suffix])
+            form.orientation = .vertical
+            form.alignment = .leading
+            form.spacing = 8
+            for input in [exact, suffix] { input.widthAnchor.constraint(equalToConstant: 350).isActive = true }
+            form.frame.size = form.fittingSize
+            alert.accessoryView = form
+            NSApp.activate(ignoringOtherApps: true)
+            while alert.runModal() == .alertFirstButtonReturn {
+                do {
+                    let reference = try RoutingDomains(domain: domainNames(exact.stringValue),
+                                                       domainSuffix: domainNames(suffix.stringValue))
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    try Policy.writeLocalJSON(encoder.encode(reference), to: RoutingDomains.file)
+                    return
+                } catch {
+                    showExpectationsError("Could not save routing domains", detail: "Use valid DNS names and check file permissions.")
+                }
+            }
+        } catch {
+            showExpectationsError("Could not read routing domains", detail: "Check routing-domains.json in the Expectations folder before editing it here.")
+        }
+    }
+
+    private func domainNames(_ input: String) throws -> [String] {
+        let names = input.split { $0 == "," || $0.isWhitespace }.map { $0.lowercased() }
+        let normalized = names.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }
+        guard normalized.allSatisfy(Policy.isHostname) else { throw Policy.Invalid.format }
+        return Set(normalized).sorted()
+    }
+
+    private func showExpectationsError(_ title: String, detail: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = detail
+        alert.runModal()
+    }
+
     @objc private func openExpectations() {
         do {
             try FileManager.default.createDirectory(at: Policy.directory, withIntermediateDirectories: true)
@@ -376,8 +487,9 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         running = true
         updateRow.stringValue = "Checking…"
         Task {
+            let expectations = Task.detached(priority: .utility) { Policy.load() }
             let (snapshot, rtc) = await TunnelWatch.collect()
-            apply(snapshot, rtc: rtc, now: Date())
+            apply(snapshot, rtc: rtc, expectations: await expectations.value, now: Date())
             running = false
             if refreshQueued {
                 refreshQueued = false
@@ -386,14 +498,13 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func apply(_ sample: Snapshot, rtc: ICEObservation?, now: Date) {
-        let (policy, configuration) = Policy.load()
+    private func apply(_ sample: Snapshot, rtc: ICEObservation?, expectations: (Policy?, String), now: Date) {
+        let (policy, configuration) = expectations
         set(configRow, configuration)
-        var warning = policy == nil
+        var warning = policy == nil || policy?.hasUnresolvedHostnames == true
 
-        func verdict(_ addresses: Set<Address>, expected: Set<Address>?) -> String {
-            guard let expected else { return "⚠" }
-            let result = Verdict.compare(addresses, expected: expected)
+        func verdict(_ addresses: Set<Address>, for field: Policy.Field) -> String {
+            guard let result = policy?.compare(addresses, for: field) else { return "⚠" }
             warning = warning || result == .differs
             return switch result {
             case .matches: "✓"
@@ -403,13 +514,14 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         func publicVerdict(_ addresses: Set<Address>, family: Address.Family) -> String {
-            if let policy, policy.egress.isEmpty {
+            if policy?.mode(for: .egress).includes(family) == false { return "" }
+            if policy?.egress?.isEmpty == true {
                 guard let exit = sample.ip[family]?.address else { return "" }
                 let matches = addresses == [exit]
                 warning = warning || !matches
                 return matches ? "✓" : "⚠"
             }
-            return verdict(addresses, expected: policy?.egress)
+            return verdict(addresses, for: .egress)
         }
 
         func addressList(_ addresses: Set<Address>) -> String {
@@ -420,7 +532,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let address = service.egress
             change.observe(address, now: now)
             let exit = address.map { (service.flag.map { $0 + " " } ?? "") + $0.text } ?? "–"
-            let marker = address.map { verdict([$0], expected: policy?.serviceEgress) } ?? ""
+            let marker = address.map { verdict([$0], for: .serviceEgress) } ?? ""
             return compact([httpResult(service.status), exit, marker, changedAt(change.date)])
         }
 
@@ -432,7 +544,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             row.addressChange.observe(address, now: now)
             row.flagChange.observe(flag, now: now)
             let exitText = address.map { "\(flag.map { $0 + " " } ?? "")\($0.text)" } ?? "–"
-            let marker = address.map { verdict([$0], expected: policy?.egress) } ?? ""
+            let marker = address.map { verdict([$0], for: .egress) } ?? ""
             let flagChange = row.flagChange.date.map { "flag ↻\(time($0))" } ?? ""
             set(row.exit, compact([exitText, marker, changedAt(row.addressChange.date), flagChange]))
 
@@ -443,7 +555,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let stun = sample.stun[family]
             let mapped = stun?.mapped.map { publicVerdict([$0], family: family) } ?? ""
             set(row.stun, compact([stun?.mapped?.text ?? "–", mapped]))
-            let local = stun?.source.map { verdict([$0], expected: policy?.local) } ?? ""
+            let local = stun?.source.map { verdict([$0], for: .local) } ?? ""
             set(row.local, compact([stun?.source?.text ?? "–", local]))
 
             let browserAddresses = Set(rtc?.publicAddresses.filter { $0.family == family } ?? [])
@@ -458,12 +570,12 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                  changedAt(profileChange.date)]))
 
         let hosts = rtc?.host ?? []
-        let hostMarker = hosts.isEmpty ? "" : verdict(hosts, expected: policy?.local)
+        let hostMarker = hosts.isEmpty ? "" : verdict(hosts, for: .local)
         let mask = rtc?.maskedHost == true ? "mDNS-masked" : ""
         set(webRTCHostRow, compact([hosts.isEmpty && !mask.isEmpty ? "" : addressList(hosts), hostMarker, mask]))
 
         let dnsAddresses = Set(sample.resolvers.map(\.address))
-        let dnsMarker = dnsAddresses.isEmpty ? "" : verdict(dnsAddresses, expected: policy?.dns)
+        let dnsMarker = dnsAddresses.isEmpty ? "" : verdict(dnsAddresses, for: .dns)
         let dnsText = sample.resolvers.map { resolver in
             [resolver.flag, resolver.address.text].compactMap { $0 }.joined(separator: " ")
         }.joined(separator: ", ")
