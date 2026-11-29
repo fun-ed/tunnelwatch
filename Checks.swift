@@ -38,9 +38,11 @@ func runChecks() {
     let v6Response = Data([1, 1, 0, 24] + cookie + transaction + [0, 0x20, 0, 20] + v6Payload)
     precondition(STUN.mappedAddress(v6Response, transaction: transaction) == ipv6)
 
-    let trace = "h=claude.ai\nip=192.0.2.1\n"
-    precondition(Service.traceAddress(trace, host: "claude.ai") == ipv4)
-    precondition(Service.traceAddress(trace, host: "chatgpt.com") == nil)
+    let trace = "h=claude.ai\nip=192.0.2.1\nloc=TW\n"
+    let parsed = Service.parseTrace(trace, host: "claude.ai")
+    precondition(parsed?.address == ipv4 && parsed?.flag == "🇹🇼")
+    precondition(Service.parseTrace(trace, host: "chatgpt.com") == nil)
+    precondition(Service.parseTrace(trace.replacingOccurrences(of: "loc=TW", with: "loc=XX"), host: "claude.ai")?.flag == nil)
     let ice = ICEObservation([["host", "masked.local"], ["host", "2001:db8::1"], ["srflx", "192.0.2.1"]])
     precondition(ice?.maskedHost == true && ice?.host == [ipv6] && ice?.publicAddresses == [ipv4])
     precondition(ICEObservation([["srflx", "invalid"]]) == nil)

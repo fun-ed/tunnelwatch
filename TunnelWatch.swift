@@ -92,7 +92,7 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         menu.autoenablesItems = false
         status.menu = menu
         status.button?.imagePosition = .imageLeading
-        displayStatus(flags: [], warning: false)
+        displayStatus(chatGPT: nil, claude: nil, general: nil, warning: false)
 
         action("Refresh Now", #selector(refreshNow), key: "r")
         let intervalItem = NSMenuItem(title: "Refresh Interval", action: nil, keyEquivalent: "")
@@ -221,7 +221,6 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         let (policy, configuration) = Policy.load()
         configRow.title = configuration
         var warning = policy == nil
-        var flags = [String]()
 
         func verdict(_ addresses: Set<Address>, expected: Set<Address>?) -> String {
             guard let expected else { return "Invalid expectations" }
@@ -247,7 +246,8 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         func traceTitle(_ name: String, service: Service, change: inout Change<Address>) -> String {
             let address = service.egress
             change.observe(address, now: now)
-            var title = "\(name) egress — \(address?.text ?? "Unknown")"
+            let exit = address.map { (service.flag.map { $0 + " " } ?? "") + $0.text } ?? "Unknown"
+            var title = "\(name) egress — \(exit)"
             if let address { title += " — \(verdict([address], expected: policy?.serviceEgress))" }
             if let changed = change.date { title += " — Exit changed \(time(changed))" }
             return title
@@ -258,7 +258,6 @@ private final class Monitor: NSObject, NSApplicationDelegate {
             let exit = sample.ip[family]
             let address = exit?.address
             let flag = exit?.flag
-            if let flag, !flags.contains(flag) { flags.append(flag) }
             row.addressChange.observe(address, now: now)
             row.flagChange.observe(flag, now: now)
             let exitText = address.map { "\(flag.map { $0 + " " } ?? "")\($0.text)" } ?? "Unknown"
@@ -308,7 +307,8 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         chatGPTTraceRow.title = traceTitle("ChatGPT", service: sample.chatGPT, change: &chatGPTChange)
         lastUpdate = now
         updateRow.title = "Updated \(time(now))"
-        displayStatus(flags: flags, warning: warning)
+        displayStatus(chatGPT: sample.chatGPT.flag, claude: sample.claude.flag,
+                      general: sample.ip[.v4]?.flag ?? sample.ip[.v6]?.flag, warning: warning)
     }
 
     private func time(_ date: Date) -> String {
@@ -325,11 +325,25 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func displayStatus(flags: [String], warning: Bool) {
-        let description = warning ? "TunnelWatch: unexpected result or invalid expectations" : "TunnelWatch"
-        status.button?.image = NSImage(systemSymbolName: warning ? "exclamationmark.shield" : "network",
-                                       accessibilityDescription: description)
-        status.button?.title = flags.isEmpty ? "" : " " + flags.joined(separator: " ")
+    private func displayStatus(chatGPT: String?, claude: String?, general: String?, warning: Bool) {
+        let title = NSMutableAttributedString(string: "")
+        for (name, flag) in [("chatgpt", chatGPT), ("claude", claude)] {
+            if let url = Bundle.main.url(forResource: name, withExtension: "png"),
+               let icon = NSImage(contentsOf: url) {
+                let attachment = NSTextAttachment()
+                attachment.image = icon
+                attachment.bounds = CGRect(x: 0, y: -2, width: 15, height: 15)
+                title.append(NSAttributedString(attachment: attachment))
+            } else {
+                title.append(NSAttributedString(string: name == "claude" ? "Claude" : "GPT"))
+            }
+            title.append(NSAttributedString(string: " \(flag ?? "–")  "))
+        }
+        title.append(NSAttributedString(string: general ?? "–"))
+        let description = "ChatGPT \(chatGPT ?? "unknown"), Claude \(claude ?? "unknown"), general exit \(general ?? "unknown")"
+        status.button?.attributedTitle = title
+        status.button?.image = warning ? NSImage(systemSymbolName: "exclamationmark.shield", accessibilityDescription: "Unexpected result") : nil
         status.button?.toolTip = description
+        status.button?.setAccessibilityLabel(description)
     }
 }

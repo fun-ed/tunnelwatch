@@ -62,12 +62,19 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
 
 struct Service {
     let status: Int?
-    let egress: Address?
+    let trace: Trace?
+    var egress: Address? { trace?.address }
+    var flag: String? { trace?.flag }
+
+    struct Trace {
+        let address: Address
+        let flag: String?
+    }
 
     static func probe(_ host: String, using session: URLSession) async -> Self {
         async let status = status(host, using: session)
-        async let egress = trace(host, using: session)
-        return await Self(status: status, egress: egress)
+        async let trace = fetchTrace(host, using: session)
+        return await Self(status: status, trace: trace)
     }
 
     private static func status(_ host: String, using session: URLSession) async -> Int? {
@@ -77,19 +84,21 @@ struct Service {
         return (response as? HTTPURLResponse)?.statusCode
     }
 
-    private static func trace(_ host: String, using session: URLSession) async -> Address? {
+    private static func fetchTrace(_ host: String, using session: URLSession) async -> Trace? {
         let url = URL(string: "https://\(host)/cdn-cgi/trace")!
         guard let (data, response) = try? await session.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 4096,
               let body = String(data: data, encoding: .utf8) else { return nil }
-        return traceAddress(body, host: host)
+        return parseTrace(body, host: host)
     }
 
-    static func traceAddress(_ body: String, host: String) -> Address? {
+    static func parseTrace(_ body: String, host: String) -> Trace? {
         let lines = body.split(whereSeparator: \.isNewline)
         guard lines.contains("h=\(host)"),
-              let ip = lines.first(where: { $0.hasPrefix("ip=") }) else { return nil }
-        return Address(String(ip.dropFirst(3)))
+              let ip = lines.first(where: { $0.hasPrefix("ip=") }),
+              let address = Address(String(ip.dropFirst(3))) else { return nil }
+        let code = lines.first(where: { $0.hasPrefix("loc=") }).map { String($0.dropFirst(4)) }
+        return Trace(address: address, flag: code == "XX" || code == "T1" ? nil : countryFlag(code))
     }
 }
 

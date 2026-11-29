@@ -2,6 +2,8 @@
 
 TunnelWatch is a native macOS menu-bar monitor for internet egress, DNS, STUN and HTTPS reachability. It runs in the background while the menu-bar app is open. The menu offers **Refresh Now** and polling every 5 seconds, 15 seconds, 1 minute or 5 minutes. The default is 1 minute. A manual refresh starts immediately or queues one follow-up if probes are already running. The shield icon marks unexpected results or invalid expectations.
 
+The menu bar shows the ChatGPT icon with its exit flag, the Claude icon with its exit flag, and the general internet exit flag. Service flags come from each service's trace. The general flag uses the IPv4 HTTPS observation, then IPv6 when IPv4 has no country result. A dash indicates missing country data.
+
 ## Build and install
 
 Use macOS 13 or later and Xcode or Command Line Tools with Swift 6. The build creates a locally signed app in a temporary directory and prints its path.
@@ -54,3 +56,5 @@ Each list accepts literal IPv4 and IPv6 addresses, with exact matching after nor
 - **Claude and ChatGPT** report both HTTPS status and destination-specific egress. Unauthenticated HEAD requests to `claude.ai` and `chatgpt.com` show redirects, access limitations or other HTTP replies. A separate `/cdn-cgi/trace` request to each site measures its visible exit, with its own change timestamp. Egress is **Unknown** if a trace is unavailable or blocked. Account access and browser behavior require testing in the browser.
 
 TunnelWatch stores the chosen interval in macOS preferences. Observed addresses, routes, flags and change history stay in memory until quit. The app sends no telemetry and the local expectations are used only for local comparison. Probe services see the requests they handle and the source addresses visible to them.
+
+The product icons identify the destinations being monitored. Their marks belong to their respective owners. [ChatGPT favicon](https://chatgpt.com/cdn/assets/favicon-48x48.7d42b2e65f.png) · [Claude favicon](https://claude.ai/favicon.ico)
