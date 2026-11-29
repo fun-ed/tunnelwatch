@@ -46,6 +46,8 @@ func runChecks() {
     let ice = ICEObservation([["host", "masked.local"], ["host", "2001:db8::1"], ["srflx", "192.0.2.1"]])
     precondition(ice?.maskedHost == true && ice?.host == [ipv6] && ice?.publicAddresses == [ipv4])
     precondition(ICEObservation([["srflx", "invalid"]]) == nil)
+    let domains = try! JSONDecoder().decode(RoutingDomains.self, from: Data(#"{"domain":["login.example.com"],"domain_suffix":["example.net"]}"#.utf8))
+    precondition(domains.domain == ["login.example.com"] && domains.domainSuffix == ["example.net"])
 
     print("TunnelWatch checks passed")
 }

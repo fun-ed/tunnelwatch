@@ -28,8 +28,8 @@ struct Snapshot {
         async let udp4 = STUN.probe(.v4)
         async let udp6 = STUN.probe(.v6)
         async let dns = DNSProbe.resolvers(using: session)
-        async let claude = Service.probe("claude.ai", using: session)
-        async let chatGPT = Service.probe("chatgpt.com", using: session)
+        async let claude = Service.probe(ProbeHosts.claude, using: session)
+        async let chatGPT = Service.probe(ProbeHosts.chatGPT, using: session)
         let system = SystemNetwork()
         return await Self(
             ip: [.v4: v4, .v6: v6].compactMapValues { $0 },
@@ -42,7 +42,7 @@ struct Snapshot {
     }
 
     private static func exit(_ family: Address.Family, using session: URLSession) async -> Exit? {
-        let url = URL(string: "https://\(family.rawValue).ident.me/json")!
+        let url = URL(string: "https://\(ProbeHosts.exit(family))/json")!
         guard let (data, response) = try? await session.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200,
               data.count <= 16384,
@@ -110,11 +110,11 @@ private enum DNSProbe {
 
     static func resolvers(using session: URLSession) async -> Set<Address> {
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased()
-        async let a: Void = sendQuery("\(token)-1.d.ip.net.coffee.", type: kDNSServiceType_A)
-        async let aaaa: Void = sendQuery("\(token)-2.d.ip.net.coffee.", type: kDNSServiceType_AAAA)
+        async let a: Void = sendQuery("\(token)-1.\(ProbeHosts.dnsSuffix).", type: kDNSServiceType_A)
+        async let aaaa: Void = sendQuery("\(token)-2.\(ProbeHosts.dnsSuffix).", type: kDNSServiceType_AAAA)
         _ = await (a, aaaa)
 
-        let url = URL(string: "https://ip.net.coffee/api/dns/result/\(token)")!
+        let url = URL(string: "https://\(ProbeHosts.dnsResults)/api/dns/result/\(token)")!
         var request = URLRequest(url: url, timeoutInterval: 1.3)
         request.setValue("TunnelWatch/1.0", forHTTPHeaderField: "User-Agent")
         for attempt in 0..<2 {
@@ -247,7 +247,7 @@ struct STUN {
             let parameters = NWParameters.udp
             let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options
             ip?.version = family == .v4 ? .v4 : .v6
-            connection = NWConnection(host: NWEndpoint.Host("\(family.rawValue).ident.me"), port: 3478, using: parameters)
+            connection = NWConnection(host: NWEndpoint.Host(ProbeHosts.exit(family)), port: ProbeHosts.stunPort, using: parameters)
         }
 
         func start() {

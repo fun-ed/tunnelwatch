@@ -8,6 +8,8 @@ The menu bar shows the ChatGPT icon with its exit flag, the Claude icon with its
 
 TunnelWatch supports macOS 13 or later on Apple silicon and Intel. Download `TunnelWatch-macOS-universal.zip` from the [latest GitHub release](https://github.com/fun-ed/tunnelwatch/releases/latest), unzip it, and move `TunnelWatch.app` to `/Applications`. Open it to start monitoring. To launch it at login, add it under **System Settings → General → Login Items**.
 
+To upgrade, quit the running copy from the menu bar, replace `/Applications/TunnelWatch.app` with the new app, and open it again. Your polling preference and files in the Expectations folder are preserved.
+
 The release is ad hoc signed. macOS Gatekeeper may block the downloaded build because it has no Developer ID signature or notarization. To build a local copy, use the instructions below.
 
 ## Build from source
@@ -27,6 +29,8 @@ The offline `--check` command exercises address normalization, expectations, cha
 ## Architecture
 
 TunnelWatch runs a probe cycle on the selected interval or on demand. It compares the results with optional local expectations and updates the menu bar. The [editable architecture diagram](docs/architecture.drawio) shows the probe paths and which data stays on the Mac. The [changelog](CHANGELOG.md) lists release changes.
+
+Open **FQDNs** in the menu to see the hosts used by each probe. To display your routing reference, put or link a `routing-domains.json` file in the Expectations folder. Use `domain` for exact matches and `domain_suffix` for domains and their subdomains. The app reads the file when you open the submenu. The reference may differ from your VPN client's active rules.
 
 ## Set your expectations
 

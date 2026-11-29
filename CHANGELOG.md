@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Added an **FQDNs** submenu that lists the hosts used by IPv4 and IPv6, DNS, STUN, WebRTC, ChatGPT, and Claude probes.
+- The submenu can read a local `routing-domains.json` and show exact domains and domain suffixes separately. The file stays on the Mac and is a reference for routing policy.
+
 ## 1.0.0
 
 First public release.

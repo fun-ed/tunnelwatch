@@ -53,7 +53,7 @@ struct TunnelWatch {
 }
 
 @MainActor
-private final class Monitor: NSObject, NSApplicationDelegate {
+private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private struct FamilyRows {
         let exit: NSMenuItem
         let route: NSMenuItem
@@ -132,6 +132,11 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         updateRow = info("Waiting for first result")
         configRow = info("Expectations — Unknown")
         action("Open Expectations Folder", #selector(openExpectations))
+        let domains = NSMenuItem(title: "FQDNs", action: nil, keyEquivalent: "")
+        domains.submenu = fqdnMenu
+        menu.addItem(domains)
+        fqdnMenu.delegate = self
+        menuNeedsUpdate(fqdnMenu)
         action("Quit TunnelWatch", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp)
 
         path.pathUpdateHandler = { [weak self] path in
@@ -149,6 +154,33 @@ private final class Monitor: NSObject, NSApplicationDelegate {
         path.start(queue: DispatchQueue(label: "TunnelWatch.Path"))
         startTimer(interval)
         refresh()
+    }
+
+    private let fqdnMenu = NSMenu()
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === fqdnMenu else { return }
+        fqdnMenu.removeAllItems()
+        func row(_ title: String) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            fqdnMenu.addItem(item)
+        }
+        for family in Address.Family.allCases {
+            row("\(family.title) HTTPS, STUN, WebRTC · \(ProbeHosts.exit(family))")
+        }
+        row("DNS queries · random labels under \(ProbeHosts.dnsSuffix)")
+        row("DNS results · \(ProbeHosts.dnsResults)")
+        row("Claude HTTPS and trace · \(ProbeHosts.claude)")
+        row("ChatGPT HTTPS and trace · \(ProbeHosts.chatGPT)")
+        fqdnMenu.addItem(.separator())
+        row("Local routing reference · active SFM rules may differ")
+        let file = Policy.directory.appending(path: "routing-domains.json")
+        guard let routing = try? JSONDecoder().decode(RoutingDomains.self, from: Data(contentsOf: file)) else {
+            row("Add a valid routing-domains.json in the Expectations folder")
+            return
+        }
+        routing.domain.sorted().forEach { row("Exact · \($0)") }
+        routing.domainSuffix.sorted().forEach { row("Domain and subdomains · \($0)") }
     }
 
     private func info(_ title: String) -> NSMenuItem {

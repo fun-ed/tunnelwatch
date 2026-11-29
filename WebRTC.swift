@@ -70,7 +70,7 @@ final class WebRTC: NSObject, WKScriptMessageHandler {
         (async () => {
         if (typeof RTCPeerConnection !== 'function') return [];
         const peer = new RTCPeerConnection({iceServers: [{urls: [
-            'stun:4.ident.me:3478', 'stun:6.ident.me:3478'
+            'stun:\(ProbeHosts.exit(.v4)):\(ProbeHosts.stunPort.rawValue)', 'stun:\(ProbeHosts.exit(.v6)):\(ProbeHosts.stunPort.rawValue)'
         ]}]});
         const candidates = [];
         let timeout;

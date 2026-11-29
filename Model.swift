@@ -120,3 +120,25 @@ struct Change<Value: Equatable> {
         last = value
     }
 }
+
+enum ProbeHosts {
+    static let claude = "claude.ai"
+    static let chatGPT = "chatgpt.com"
+    static let dnsResults = "ip.net.coffee"
+    static let dnsSuffix = "d.\(dnsResults)"
+    static let stunPort: NWEndpoint.Port = 3478
+
+    static func exit(_ family: Address.Family) -> String {
+        "\(family.rawValue).ident.me"
+    }
+}
+
+struct RoutingDomains: Decodable {
+    let domain: [String]
+    let domainSuffix: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case domain
+        case domainSuffix = "domain_suffix"
+    }
+}
