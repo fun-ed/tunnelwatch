@@ -61,7 +61,7 @@ private final class StatusPanel: NSPanel {
 }
 
 @MainActor
-private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private struct FamilyRows {
         let exit: NSTextField
         let route: NSTextField
@@ -76,10 +76,11 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
     private let intervals = [(5, "5 seconds"), (15, "15 seconds"), (60, "1 minute"), (300, "5 minutes")]
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let menu = NSMenu()
-    private let panel = StatusPanel(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    private let panel = StatusPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let content = NSStackView()
     private let projectURL = URL(string: "https://github.com/fun-ed/tunnelwatch")!
     private let path = NWPathMonitor()
+    private var outsideClickMonitor: Any?
     private var pathRow: NSTextField!
     private var rows: [Address.Family: FamilyRows] = [:]
     private var profileRow: NSTextField!
@@ -199,9 +200,12 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         panel.isOpaque = true
         panel.backgroundColor = .windowBackgroundColor
         panel.hasShadow = true
+        panel.hidesOnDeactivate = false
         panel.level = .popUpMenu
         panel.collectionBehavior = [.transient, .moveToActiveSpace, .fullScreenAuxiliary]
-        panel.delegate = self
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in self?.panel.orderOut(nil) }
+        }
         panel.title = "TunnelWatch"
 
         content.orientation = .vertical
@@ -314,11 +318,13 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let x = min(max(anchor.maxX - width, available.minX), available.maxX - width)
         panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: true)
         content.frame = NSRect(x: 0, y: 0, width: width, height: contentHeight)
-        panel.makeKeyAndOrderFront(nil)
+        // The menu-bar button can be clicked while another app is active.
+        panel.orderFrontRegardless()
+        panel.makeKey()
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        panel.orderOut(nil)
+    func applicationWillTerminate(_ notification: Notification) {
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
     }
 
     private func action(_ title: String, _ selector: Selector, key: String = "", target: AnyObject? = nil) {
@@ -456,8 +462,12 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate, NS
         let mask = rtc?.maskedHost == true ? "mDNS-masked" : ""
         set(webRTCHostRow, compact([hosts.isEmpty && !mask.isEmpty ? "" : addressList(hosts), hostMarker, mask]))
 
-        let dnsMarker = sample.resolvers.isEmpty ? "" : verdict(sample.resolvers, expected: policy?.dns)
-        set(dnsRow, compact([addressList(sample.resolvers), dnsMarker]))
+        let dnsAddresses = Set(sample.resolvers.map(\.address))
+        let dnsMarker = dnsAddresses.isEmpty ? "" : verdict(dnsAddresses, expected: policy?.dns)
+        let dnsText = sample.resolvers.map { resolver in
+            [resolver.flag, resolver.address.text].compactMap { $0 }.joined(separator: " ")
+        }.joined(separator: ", ")
+        set(dnsRow, compact([dnsText.isEmpty ? "–" : dnsText, dnsMarker]))
         set(claudeTraceRow, traceTitle(sample.claude, change: &claudeChange))
         set(chatGPTTraceRow, traceTitle(sample.chatGPT, change: &chatGPTChange))
         updateRow.stringValue = "Updated \(time(now))"

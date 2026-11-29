@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed an intermittent focus issue that could close the panel immediately after a menu-bar click.
+- Show country flags beside DNS resolver addresses when Net.Coffee provides a country code.
+- Documented the HTTP status and routing symbols.
+
 ## 1.2.0
 
 - Replaced the translucent status menu with a compact, opaque panel. Service rows combine HTTPS status and exit information, with symbols for checks, warnings, and changes.

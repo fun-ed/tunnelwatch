@@ -2,11 +2,21 @@
 
 TunnelWatch is a native macOS menu-bar monitor for internet egress, DNS, STUN and HTTPS reachability. It runs in the background while the menu-bar app is open. Click the menu-bar item to open the status panel. Use the refresh icon to sample now or the options button to set polling to 5 seconds, 15 seconds, 1 minute or 5 minutes. The default is 1 minute. A manual refresh starts immediately or queues one follow-up if probes are already running. The shield icon marks unexpected results or invalid expectations.
 
-The menu bar shows the ChatGPT icon with its exit flag, the Claude icon with its exit flag, and a globe with the general internet exit flag. Service flags come from each service's trace. The general flag uses the IPv4 HTTPS observation, then IPv6 when IPv4 has no country result. A dash indicates missing country data. The panel uses ✓ for a successful HTTP status or a matching observation, ⚠ for a check that needs attention, and ↻ for an observed change. Hover over a value to read the full result. The footer shows the installed version and links to GitHub.
+The menu bar shows the ChatGPT icon with its exit flag, the Claude icon with its exit flag, and a globe with the general internet exit flag. Service flags come from each service's trace. The general flag uses the IPv4 HTTPS observation, then IPv6 when IPv4 has no country result. A dash indicates missing country data. See the status legend below. Hover over a value to read the full result. The footer shows the installed version and links to GitHub.
 
 <img src="docs/status-panel.png" width="350" alt="TunnelWatch status panel with sample network values">
 
 The screenshot uses masked example addresses and a sample VPN name.
+
+| Symbol | Meaning |
+| --- | --- |
+| `200 ✓` | The HTTPS request succeeded. |
+| `302 ↗` | The site returned an HTTP redirect. |
+| `403 ⚠` / `429 ⚠` | The site denied access or rate-limited the HTTPS request. |
+| `IP ✓` | The observed address matches the comparison target. |
+| `IP ⚠` | The observed address differs from the comparison target, or the expectations file could not be loaded. |
+| `↻` | The displayed value changed at the shown time. |
+| Country flag | Approximate location reported for the address. DNS resolver flags use Net.Coffee country data when available. |
 
 ## Install
 
@@ -64,7 +74,7 @@ Each list accepts literal IPv4 and IPv6 addresses, with exact matching after nor
 
 - **VPN profile** shows connected service names that macOS exposes through SystemConfiguration. Client-internal profiles may show **Exact label unavailable**. Primary routes and observed exits provide independent evidence. A switch between protocols or profiles that share an exit IP and report the same system routes and labels is indistinguishable. Primary-route observations cover the system's reported interface and gateway and can miss routes scoped to a destination or app.
 - **Public IPv4 and IPv6** are reported by family-specific `ident.me` HTTPS endpoints. Flags are based on the provider's IP geolocation. The menu marks changes to the last successfully observed addresses, flags, system routes and profile labels during the current run. Failed probes show **Unknown** and the next successful response can still be compared with the last successful one.
-- **DNS resolver egress** uses fresh names and the macOS resolver to contact the `ip.net.coffee` authoritative test service, then fetches the observed recursive resolver addresses over HTTPS. Split DNS, browser DNS-over-HTTPS and other queries can take different paths.
+- **DNS resolver egress** uses fresh names and the macOS resolver to contact the `ip.net.coffee` authoritative test service, then fetches the observed recursive resolver addresses and their available country codes over HTTPS from the same provider. Split DNS, browser DNS-over-HTTPS and other queries can take different paths.
 - **STUN and WebRTC** send UDP binding requests to `ident.me`. Native STUN measures the app's UDP exit. The embedded WebKit peer connection gathers its own public server-reflexive and host candidates. An mDNS name indicates the corresponding host address was masked. Missing data stays **Unknown**. Other browsers may apply different WebRTC policies and network routes.
 - An unexpected DNS or STUN address is evidence of a possible leak or a different routing policy. An expected result describes the traffic actually sampled.
 - **Claude and ChatGPT** report both HTTPS status and destination-specific egress. Unauthenticated HEAD requests to `claude.ai` and `chatgpt.com` show redirects, access limitations or other HTTP replies. A separate `/cdn-cgi/trace` request to each site measures its visible exit, with its own change timestamp. Egress is **Unknown** if a trace is unavailable or blocked. Account access and browser behavior require testing in the browser.

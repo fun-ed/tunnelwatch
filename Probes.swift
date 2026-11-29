@@ -7,7 +7,7 @@ import SystemConfiguration
 struct Snapshot {
     let ip: [Address.Family: Exit]
     let stun: [Address.Family: STUN.Observation]
-    let resolvers: Set<Address>
+    let resolvers: [DNSProbe.Resolver]
     let claude: Service
     let chatGPT: Service
     let system: SystemNetwork
@@ -102,13 +102,36 @@ struct Service {
     }
 }
 
-private enum DNSProbe {
+enum DNSProbe {
+    struct Resolver {
+        let address: Address
+        let flag: String?
+    }
+
+    private struct Location: Decodable {
+        let country_code: String?
+    }
+
+    static func parseFlag(_ data: Data) -> String? {
+        let code = (try? JSONDecoder().decode(Location.self, from: data))?.country_code?.uppercased()
+        guard let code, code != "XX" else { return nil }
+        return countryFlag(code)
+    }
+
+    private static func flag(for address: Address, using session: URLSession) async -> String? {
+        let url = URL(string: "https://\(ProbeHosts.dnsResults)/api/geoip/\(address.text)")!
+        let request = URLRequest(url: url, timeoutInterval: 1.3)
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 16_384 else { return nil }
+        return parseFlag(data)
+    }
+
     private struct Result: Decodable {
         let token: String
         let dns_servers: [String]
     }
 
-    static func resolvers(using session: URLSession) async -> Set<Address> {
+    static func resolvers(using session: URLSession) async -> [Resolver] {
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased()
         async let a: Void = sendQuery("\(token)-1.\(ProbeHosts.dnsSuffix).", type: kDNSServiceType_A)
         async let aaaa: Void = sendQuery("\(token)-2.\(ProbeHosts.dnsSuffix).", type: kDNSServiceType_AAAA)
@@ -124,7 +147,16 @@ private enum DNSProbe {
                   data.count <= 16_384,
                   let result = try? JSONDecoder().decode(Result.self, from: data), result.token == token else { continue }
             let addresses = Set(result.dns_servers.compactMap(Address.init))
-            if !addresses.isEmpty { return addresses }
+            guard !addresses.isEmpty else { continue }
+            let ordered = addresses.sorted { $0.text < $1.text }
+            return await withTaskGroup(of: Resolver.self) { group in
+                for address in ordered.prefix(8) {
+                    group.addTask { Resolver(address: address, flag: await flag(for: address, using: session)) }
+                }
+                var resolvers = ordered.dropFirst(8).map { Resolver(address: $0, flag: nil) }
+                for await resolver in group { resolvers.append(resolver) }
+                return resolvers.sorted { $0.address.text < $1.address.text }
+            }
         }
         return []
     }
