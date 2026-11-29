@@ -1,0 +1,56 @@
+# TunnelWatch
+
+TunnelWatch is a native macOS menu-bar monitor for internet egress, DNS, STUN and HTTPS reachability. It runs in the background while the menu-bar app is open. The menu offers **Refresh Now** and polling every 5 seconds, 15 seconds, 1 minute or 5 minutes. The default is 1 minute. A manual refresh starts immediately or queues one follow-up if probes are already running. The shield icon marks unexpected results or invalid expectations.
+
+## Build and install
+
+Use macOS 13 or later and Xcode or Command Line Tools with Swift 6. The build creates a locally signed app in a temporary directory and prints its path.
+
+```sh
+app="$(./build.sh)"
+"$app/Contents/MacOS/TunnelWatch" --check
+open "$app"
+```
+
+To install it for the current account, quit any running copy and run the following from the same shell.
+
+```sh
+mkdir -p "$HOME/Applications"
+ditto "$app" "$HOME/Applications/TunnelWatch.app"
+open "$HOME/Applications/TunnelWatch.app"
+```
+
+The offline `--check` command exercises address normalization, expectations, change tracking and response parsing. Run the same executable with `--probe` in a macOS desktop session for one live sample. It reports probe availability and HTTP status codes with addresses and profile labels omitted.
+
+## Set your expectations
+
+Choose **Open Expectations Folder** and create `expectations.json` there. The folder is `~/Library/Application Support/TunnelWatch/`. The app reads it on each refresh. Keep this file private and outside the source tree.
+
+```json
+{
+  "expectedEgress": [],
+  "expectedServiceEgress": [],
+  "expectedDNS": [],
+  "expectedLocal": []
+}
+```
+
+Each list accepts literal IPv4 and IPv6 addresses, with exact matching after normalization. Omitted or empty lists leave that comparison unconfigured. A populated list applies to both families, so include every address you expect to observe. An invalid file suspends comparisons and shows a warning.
+
+| Setting | What it compares |
+| --- | --- |
+| `expectedEgress` | General public HTTPS exits, native STUN and WebRTC server-reflexive addresses. With an empty list, the app compares each STUN result with the general HTTPS exit for its address family when both are available. |
+| `expectedServiceEgress` | Claude and ChatGPT trace exits. Configure this separately when traffic to those services should use a different exit. |
+| `expectedDNS` | Recursive resolver addresses observed by the authoritative DNS test service. This may differ from a router or stub resolver address configured on the Mac. |
+| `expectedLocal` | IP addresses from embedded WebKit host candidates and source addresses macOS exposes for native STUN sockets. Include normal local and tunnel addresses for the interfaces you use. |
+
+## Read the results
+
+- **VPN profile** shows connected service names that macOS exposes through SystemConfiguration. Client-internal profiles may show **Exact label unavailable**. Primary routes and observed exits provide independent evidence. A switch between protocols or profiles that share an exit IP and report the same system routes and labels is indistinguishable. Primary-route observations cover the system's reported interface and gateway and can miss routes scoped to a destination or app.
+- **Public IPv4 and IPv6** are reported by family-specific `ident.me` HTTPS endpoints. Flags are based on the provider's IP geolocation. The menu marks changes to the last successfully observed addresses, flags, system routes and profile labels during the current run. Failed probes show **Unknown** and the next successful response can still be compared with the last successful one.
+- **DNS resolver egress** uses fresh names and the macOS resolver to contact the `ip.net.coffee` authoritative test service, then fetches the observed recursive resolver addresses over HTTPS. Split DNS, browser DNS-over-HTTPS and other queries can take different paths.
+- **STUN and WebRTC** send UDP binding requests to `ident.me`. Native STUN measures the app's UDP exit. The embedded WebKit peer connection gathers its own public server-reflexive and host candidates. An mDNS name indicates the corresponding host address was masked. Missing data stays **Unknown**. Other browsers may apply different WebRTC policies and network routes.
+- An unexpected DNS or STUN address is evidence of a possible leak or a different routing policy. An expected result describes the traffic actually sampled.
+- **Claude and ChatGPT** report both HTTPS status and destination-specific egress. Unauthenticated HEAD requests to `claude.ai` and `chatgpt.com` show redirects, access limitations or other HTTP replies. A separate `/cdn-cgi/trace` request to each site measures its visible exit, with its own change timestamp. Egress is **Unknown** if a trace is unavailable or blocked. Account access and browser behavior require testing in the browser.
+
+TunnelWatch stores the chosen interval in macOS preferences. Observed addresses, routes, flags and change history stay in memory until quit. The app sends no telemetry and the local expectations are used only for local comparison. Probe services see the requests they handle and the source addresses visible to them.
