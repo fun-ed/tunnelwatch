@@ -258,18 +258,34 @@ enum ProbeHosts {
 
 struct RoutingDomains: Codable {
     static let file = Policy.directory.appending(path: "routing-domains.json")
+    private static let agy = ["play.googleapis.com", "aicode.googleapis.com", "daily-cloudcode-pa.googleapis.com",
+                              "www.googleapis.com", "oauth2.googleapis.com", "www.gstatic.com", "lh3.googleusercontent.com",
+                              "antigravity-cli-auto-updater-974169037036.us-central1.run.app"]
+    private static let devin = ["server.codeium.com", "unleash.codeium.com", "windsurf-stable.codeium.com",
+                                "api.devin.ai", "static.devin.ai", "app.devin.ai", "marketplace.windsurf.com",
+                                "cdn.agentclientprotocol.com", "main.vscode-cdn.net"]
 
     let domain: [String]
     let domainSuffix: [String]
+
+    var exactGroups: [(title: String, hosts: [String])] {
+        let agy = Set(Self.agy)
+        let devin = Set(Self.devin)
+        return [
+            ("agy", domain.filter { agy.contains($0) }.sorted()),
+            ("Devin", domain.filter { devin.contains($0) }.sorted()),
+            ("Exact", domain.filter { !agy.contains($0) && !devin.contains($0) }.sorted()),
+        ]
+    }
 
     static func read(from url: URL = file) throws -> Self {
         do {
             return try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return Self(domain: ["accounts.google.com", "oauth2.googleapis.com", "ssl.gstatic.com",
+            return Self(domain: ["accounts.google.com", "ssl.gstatic.com",
                                  "login.microsoftonline.com", "login.microsoft.com", "login.windows.net",
                                  "login.mso.msidentity.com", "aadcdn.msauth.net", "aadcdn.msftauth.net",
-                                 "js.hcaptcha.com", "newassets.hcaptcha.com", "api.hcaptcha.com"],
+                                 "js.hcaptcha.com", "newassets.hcaptcha.com", "api.hcaptcha.com"] + agy + devin,
                         domainSuffix: [ProbeHosts.chatGPT, "openai.com", "oaistatic.com", "oaiusercontent.com",
                                        ProbeHosts.claude, "claude.com", "anthropic.com", "claudeusercontent.com",
                                        "w.hcaptcha.com"])

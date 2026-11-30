@@ -46,6 +46,8 @@ TunnelWatch runs a probe cycle on the selected interval or on demand. It compare
 
 Open **FQDNs** from the options button to see the hosts used by each probe. Without a local reference, the FQDNs menu shows a starter list of public ChatGPT, OpenAI, Claude, and Anthropic domain suffixes. Choose **Edit Routing Domains** to change the exact domains and suffixes. Saving both lists empty clears the reference. Removing the local file restores the starter list. Saving writes the app’s local reference. You can also put or link a `routing-domains.json` file in the Expectations folder. Saving through the editor replaces a link with an app-local copy and preserves the original target. Use `domain` for exact matches and `domain_suffix` for domains and their subdomains. The app reads the file when you open the submenu. The reference may differ from your VPN client's active rules.
 
+The routing reference labels known exact hosts for Antigravity CLI (`agy`) and Devin. The starter list includes both groups. When you supply a local file, each group shows the matching exact hosts from that file.
+
 Use `--check` to validate a build and `--probe` to sample the current connection. For a VPN change, also verify the active profile and run that VPN's own route and protocol tests. A successful sample covers the tested destinations. Checking DNS blocking or a failover window requires dedicated probes for those cases.
 
 ## Set your expectations

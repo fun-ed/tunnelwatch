@@ -81,9 +81,15 @@ func runChecks() {
     precondition(ICEObservation([["srflx", "invalid"]]) == nil)
     let domains = try! JSONDecoder().decode(RoutingDomains.self, from: Data(#"{"domain":["login.example.com"],"domain_suffix":["example.net"]}"#.utf8))
     precondition(domains.domain == ["login.example.com"] && domains.domainSuffix == ["example.net"])
+    let grouped = RoutingDomains(domain: ["server.codeium.com", "aicode.googleapis.com", "custom.example.com"],
+                                 domainSuffix: []).exactGroups
+    precondition(grouped.map(\.title) == ["agy", "Devin", "Exact"])
+    precondition(grouped.map(\.hosts) == [["aicode.googleapis.com"], ["server.codeium.com"], ["custom.example.com"]])
+    precondition(RoutingDomains(domain: [], domainSuffix: []).exactGroups.allSatisfy { $0.hosts.isEmpty })
     let missingDomains = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let defaults = try! RoutingDomains.read(from: missingDomains)
     precondition(defaults.domain.contains("accounts.google.com") && defaults.domain.contains("login.microsoftonline.com"))
+    precondition(defaults.exactGroups.prefix(2).map { $0.hosts.count } == [8, 9])
     precondition(defaults.domainSuffix.contains("claudeusercontent.com") && defaults.domainSuffix.contains("w.hcaptcha.com"))
 
     print("TunnelWatch checks passed")

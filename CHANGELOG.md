@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0
+
+- Group Antigravity CLI (`agy`) and Devin hosts in the FQDNs menu and include their public hosts in the default routing reference.
+
 ## 1.4.0
 
 - Probe `downloads.claude.ai`, `claude.com`, and `platform.claude.com` on each refresh and report each host's HTTPS status and available exit.

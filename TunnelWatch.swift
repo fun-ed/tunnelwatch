@@ -212,7 +212,9 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
             row("Add a valid routing-domains.json in the Expectations folder")
             return
         }
-        routing.domain.sorted().forEach { row("Exact · \($0)") }
+        for (title, hosts) in routing.exactGroups {
+            hosts.forEach { row("\(title) · \($0)") }
+        }
         routing.domainSuffix.sorted().forEach { row("Domain and subdomains · \($0)") }
     }
 
