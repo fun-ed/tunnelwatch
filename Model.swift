@@ -246,6 +246,7 @@ struct Change<Value: Equatable> {
 enum ProbeHosts {
     static let claude = "claude.ai"
     static let chatGPT = "chatgpt.com"
+    static let additionalClaude = ["downloads.claude.ai", "claude.com", "platform.claude.com"]
     static let dnsResults = "ip.net.coffee"
     static let dnsSuffix = "d.\(dnsResults)"
     static let stunPort: NWEndpoint.Port = 3478
@@ -265,8 +266,13 @@ struct RoutingDomains: Codable {
         do {
             return try JSONDecoder().decode(Self.self, from: Data(contentsOf: url))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return Self(domain: [], domainSuffix: [ProbeHosts.chatGPT, "openai.com", "oaistatic.com",
-                                                   "oaiusercontent.com", ProbeHosts.claude, "claude.com", "anthropic.com"])
+            return Self(domain: ["accounts.google.com", "oauth2.googleapis.com", "ssl.gstatic.com",
+                                 "login.microsoftonline.com", "login.microsoft.com", "login.windows.net",
+                                 "login.mso.msidentity.com", "aadcdn.msauth.net", "aadcdn.msftauth.net",
+                                 "js.hcaptcha.com", "newassets.hcaptcha.com", "api.hcaptcha.com"],
+                        domainSuffix: [ProbeHosts.chatGPT, "openai.com", "oaistatic.com", "oaiusercontent.com",
+                                       ProbeHosts.claude, "claude.com", "anthropic.com", "claudeusercontent.com",
+                                       "w.hcaptcha.com"])
         }
     }
 

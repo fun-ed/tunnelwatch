@@ -10,6 +10,7 @@ struct Snapshot {
     let resolvers: [DNSProbe.Resolver]
     let claude: Service
     let chatGPT: Service
+    let additionalClaude: [String: Service]
     let system: SystemNetwork
 
     static func collect() async -> Self {
@@ -30,6 +31,14 @@ struct Snapshot {
         async let dns = DNSProbe.resolvers(using: session)
         async let claude = Service.probe(ProbeHosts.claude, using: session)
         async let chatGPT = Service.probe(ProbeHosts.chatGPT, using: session)
+        async let additionalClaude = withTaskGroup(of: (String, Service).self) { group in
+            for host in ProbeHosts.additionalClaude {
+                group.addTask { (host, await Service.probe(host, using: session)) }
+            }
+            var results: [String: Service] = [:]
+            for await (host, service) in group { results[host] = service }
+            return results
+        }
         let system = SystemNetwork()
         return await Self(
             ip: [.v4: v4, .v6: v6].compactMapValues { $0 },
@@ -37,6 +46,7 @@ struct Snapshot {
             resolvers: dns,
             claude: claude,
             chatGPT: chatGPT,
+            additionalClaude: additionalClaude,
             system: system
         )
     }

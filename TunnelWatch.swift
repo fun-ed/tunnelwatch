@@ -49,11 +49,24 @@ struct TunnelWatch {
         for (name, service) in [("Claude", sample.claude), ("ChatGPT", sample.chatGPT)] {
             print("\(name) HTTPS: \(service.status.map(String.init) ?? "unknown") / egress: \(presence(service.egress != nil))")
         }
+        for host in ProbeHosts.additionalClaude {
+            let service = sample.additionalClaude[host]
+            print("\(host) HTTPS: \(service?.status.map(String.init) ?? "unknown") / egress: \(presence(service?.egress != nil))")
+        }
     }
 }
 
 private final class StatusPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if event.type == .keyDown, modifiers == .command, event.charactersIgnoringModifiers == "q" {
+            NSApp.terminate(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func cancelOperation(_ sender: Any?) {
         orderOut(sender)
@@ -88,6 +101,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var webRTCHostRow: NSTextField!
     private var claudeTraceRow: NSTextField!
     private var chatGPTTraceRow: NSTextField!
+    private var additionalClaudeRows: [String: NSTextField] = [:]
     private var updateRow: NSTextField!
     private var configRow: NSTextField!
     private var timer: Timer?
@@ -96,6 +110,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var profileChange = Change<[String]>()
     private var claudeChange = Change<Address>()
     private var chatGPTChange = Change<Address>()
+    private var additionalClaudeChanges: [String: Change<Address>] = [:]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         menu.autoenablesItems = false
@@ -122,6 +137,9 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         section("Exits")
         chatGPTTraceRow = info("ChatGPT", symbol: "sparkles")
         claudeTraceRow = info("Claude", symbol: "sparkle")
+        for host in ProbeHosts.additionalClaude {
+            additionalClaudeRows[host] = info(host, symbol: "sparkle", labelWidth: 128)
+        }
         for family in Address.Family.allCases {
             rows[family] = FamilyRows(exit: info(family.title, symbol: "globe"),
                                       route: NSTextField(labelWithString: "–"),
@@ -186,6 +204,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         row("DNS queries · random labels under \(ProbeHosts.dnsSuffix)")
         row("DNS results · \(ProbeHosts.dnsResults)")
         row("Claude HTTPS and trace · \(ProbeHosts.claude)")
+        for host in ProbeHosts.additionalClaude { row("Claude HTTPS and trace · \(host)") }
         row("ChatGPT HTTPS and trace · \(ProbeHosts.chatGPT)")
         fqdnMenu.addItem(.separator())
         row("Local routing reference · active SFM rules may differ")
@@ -253,13 +272,13 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         content.addArrangedSubview(heading)
     }
 
-    private func info(_ title: String, symbol: String) -> NSTextField {
+    private func info(_ title: String, symbol: String, labelWidth: CGFloat = 70) -> NSTextField {
         let field = NSTextField(labelWithString: "–")
-        addRow(title, field: field, symbol: symbol)
+        addRow(title, field: field, symbol: symbol, labelWidth: labelWidth)
         return field
     }
 
-    private func addRow(_ title: String, field: NSTextField, symbol: String) {
+    private func addRow(_ title: String, field: NSTextField, symbol: String, labelWidth: CGFloat = 70) {
         let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
         icon.imageScaling = .scaleProportionallyDown
         icon.heightAnchor.constraint(equalToConstant: 13).isActive = true
@@ -268,7 +287,7 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         icon.setAccessibilityElement(false)
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        label.widthAnchor.constraint(equalToConstant: labelWidth).isActive = true
         field.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         field.lineBreakMode = .byTruncatingTail
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -582,6 +601,10 @@ private final class Monitor: NSObject, NSApplicationDelegate, NSMenuDelegate {
         set(dnsRow, compact([dnsText.isEmpty ? "–" : dnsText, dnsMarker]))
         set(claudeTraceRow, traceTitle(sample.claude, change: &claudeChange))
         set(chatGPTTraceRow, traceTitle(sample.chatGPT, change: &chatGPTChange))
+        for host in ProbeHosts.additionalClaude {
+            guard let service = sample.additionalClaude[host], let row = additionalClaudeRows[host] else { continue }
+            set(row, traceTitle(service, change: &additionalClaudeChanges[host, default: Change()]))
+        }
         updateRow.stringValue = "Updated \(time(now))"
         displayStatus(chatGPT: sample.chatGPT.flag, claude: sample.claude.flag,
                       general: sample.ip[.v4]?.flag ?? sample.ip[.v6]?.flag, warning: warning)
